@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>catwatcher</title>
+<meta name="theme-color" content="#111418">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M7 5 L25 19 Q32 17 39 19 L57 5 L58 36 Q58 59 32 60 Q6 59 6 36 Z' fill='%23f0a33a'/%3E%3Cellipse cx='22' cy='37' rx='7.5' ry='8.5' fill='%23111418'/%3E%3Cellipse cx='42' cy='37' rx='7.5' ry='8.5' fill='%23111418'/%3E%3Cellipse cx='22' cy='37' rx='2' ry='6.5' fill='%23f0a33a'/%3E%3Cellipse cx='42' cy='37' rx='2' ry='6.5' fill='%23f0a33a'/%3E%3Cpath d='M28.5 48 L35.5 48 L32 52 Z' fill='%23111418'/%3E%3C/svg%3E">
+<style>
+  :root { --bg:#111418; --panel:#1b2027; --line:#2c333d; --text:#e6e9ee; --dim:#8b95a3; --accent:#f0a33a; --ok:#4cc38a; --bad:#e5534b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:12px; display:grid; gap:12px; }
+  header { display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:20px; letter-spacing:.5px; }
+  h1 span { color:var(--accent); }
+  .status { color:var(--dim); font-size:13px; display:flex; gap:12px; flex-wrap:wrap; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:4px; }
+  .dot.ok { background:var(--ok); }
+
+  .video { position:relative; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:4/3; }
+  .video img { position:absolute; left:50%; top:50%; width:100%; height:100%; object-fit:contain; transform:translate(-50%,-50%); }
+  /* 90/270: the box turns portrait and the picture is turned on its side inside it */
+  .video.side { aspect-ratio:3/4; max-height:75vh; margin:0 auto; width:100%; }
+  .video.side img { width:133.333%; height:75%; transform:translate(-50%,-50%) rotate(90deg); }
+  .video.side.r270 img { transform:translate(-50%,-50%) rotate(-90deg); }
+  .video .msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); text-align:center; padding:16px; }
+
+  nav { display:flex; gap:4px; border-bottom:1px solid var(--line); }
+  nav button { border:none; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--dim); padding:8px 14px; font-weight:600; }
+  nav button.active { color:var(--accent); border-bottom-color:var(--accent); background:none; }
+  nav button:active { background:none; color:var(--text); }
+  nav .badge { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--bad); margin-left:6px; vertical-align:middle; }
+  section[data-tab] { display:none; gap:12px; }
+  section[data-tab].active { display:grid; }
+
+  .pad { display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; user-select:none; -webkit-user-select:none; touch-action:none; }
+  .pad button { aspect-ratio:1; font-size:26px; }
+  .pad .stop { background:#3a1f22; border-color:#5b2a2e; color:#ff9b94; font-size:15px; font-weight:600; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font:inherit; cursor:pointer; touch-action:none; }
+  button:active, button.held { background:var(--accent); color:#111; border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; display:grid; gap:12px; }
+  h2 { margin:0; font-size:16px; }
+  h3 { margin:4px 0 0; font-size:14px; color:var(--accent); }
+  p.hint, .hint { margin:0; color:var(--dim); font-size:13px; }
+  .row { display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; }
+  .row label { color:var(--dim); font-size:13px; display:flex; gap:6px; align-items:center; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:none; border-radius:0; padding:6px 12px; background:var(--bg); }
+  .seg button.on { background:var(--accent); color:#111; }
+  select, input[type=file] { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px; font:inherit; }
+  table { border-collapse:collapse; width:100%; }
+  td { padding:4px 6px 4px 0; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:13px; }
+  .kv span:nth-child(odd) { color:var(--dim); }
+  progress { width:100%; height:10px; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#000c; padding:8px 14px; border-radius:8px; display:none; max-width:90vw; }
+  .keys { color:var(--dim); font-size:12px; text-align:center; }
+  .light { justify-content:center; }
+  .light input[type=range] { flex:1; max-width:260px; accent-color:var(--accent); }
+  #busy { position:fixed; inset:0; background:#0b0d10e6; display:grid; place-items:center; z-index:10; }
+  #busy[hidden] { display:none; }
+  #busy .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px 24px; width:min(340px, 86vw); display:grid; gap:10px; text-align:center; }
+  #busy .spin { width:28px; height:28px; margin:0 auto; border:3px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #light.on { background:#fff3d6; color:#111; border-color:#fff3d6; box-shadow:0 0 16px #ffd58a88; }
+</style>
+</head>
+<body>
+<div id="busy" hidden>
+  <div class="box">
+    <div class="spin"></div>
+    <h2 id="busy-title">Updating firmware…</h2>
+    <progress id="busy-prog" max="1" value="0" hidden></progress>
+    <p class="hint" id="busy-text"></p>
+  </div>
+</div>
+<main>
+  <header>
+    <h1>cat<span>watcher</span></h1>
+    <div class="status">
+      <span><i class="dot" id="dot-link"></i><span id="st-link">connecting…</span></span>
+      <span><i class="dot" id="dot-pcf"></i><span id="st-pcf">motors</span></span>
+      <span><i class="dot" id="dot-cam"></i><span id="st-cam">camera</span></span>
+    </div>
+  </header>
+
+  <div class="video" id="video-box">
+    <img id="video" alt="">
+    <div class="msg" id="video-msg">waiting for camera…</div>
+  </div>
+
+  <div class="row light">
+    <button id="light" title="camera flash (L)">💡 Flash</button>
+    <input type="range" id="light-level" min="5" max="100" step="5" value="40" aria-label="flash brightness">
+    <span class="hint" id="light-pct">40%</span>
+  </div>
+
+  <nav>
+    <button data-go="drive">Drive</button>
+    <button data-go="settings">Settings<i class="badge" id="settings-badge" hidden></i></button>
+    <button data-go="firmware">Firmware</button>
+  </nav>
+
+  <section data-tab="drive">
+    <div class="pad" id="pad">
+      <button data-r="1" title="turn left (Q)">⟲</button>
+      <button data-x="-1" data-y="1">↖</button>
+      <button data-y="1" title="forward (W)">↑</button>
+      <button data-x="1" data-y="1">↗</button>
+      <button data-r="-1" title="turn right (E)">⟳</button>
+      <span></span>
+      <button data-x="-1" title="left (A)">←</button>
+      <button class="stop" id="stop">STOP</button>
+      <button data-x="1" title="right (D)">→</button>
+      <span></span>
+      <span></span>
+      <button data-x="-1" data-y="-1">↙</button>
+      <button data-y="-1" title="back (S)">↓</button>
+      <button data-x="1" data-y="-1">↘</button>
+      <span></span>
+    </div>
+    <div class="keys">Hold a button to drive. Keyboard: W A S D to move, Q E to turn, Space to stop, L for flash.</div>
+  </section>
+
+  <section data-tab="settings">
+    <div class="card">
+      <h2>Video</h2>
+      <p class="hint">Changes apply at once and are saved on the rover.</p>
+      <div class="row">
+        <label>Rotation
+          <span class="seg" id="rotation">
+            <button data-v="0">0°</button><button data-v="90">90°</button><button data-v="180">180°</button><button data-v="270">270°</button>
+          </span>
+        </label>
+        <label><input type="checkbox" id="mirror"> mirror</label>
+      </div>
+      <div class="row">
+        <label>Resolution <select id="size"></select></label>
+        <label>Quality
+          <select id="quality">
+            <option value="10">best</option><option value="12">high</option><option value="20">medium</option><option value="30">low</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">Higher resolution and quality give a sharper picture but fewer frames per second.</p>
+    </div>
+
+    <div class="card">
+      <h2>Motors</h2>
+      <h3>1. Expander (PCF8575)</h3>
+      <p class="hint">Found by itself at start-up. If not, scan the free pins, or set them by hand.</p>
+      <div class="row">
+        <label>SDA <select id="sda"></select></label>
+        <label>SCL <select id="scl"></select></label>
+        <label>Address <select id="addr"></select></label>
+        <button id="scan">Scan pins</button>
+      </div>
+      <div id="scan-out" class="hint"></div>
+
+      <h3>2. Find each motor</h3>
+      <p class="hint">Lift the rover so the wheels are off the ground. Hold a button and watch which wheel turns and which way.</p>
+      <table id="motors"></table>
+
+      <h3>3. Assign wheels</h3>
+      <div class="row">
+        <label>Wheel layout
+          <select id="layout">
+            <option value="0">X: wheels on the corners</option>
+            <option value="1">+: wheels on the four sides</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint" id="layout-hint"></p>
+      <table id="wheels"></table>
+      <div class="row"><button class="primary" id="save">Save motor settings</button></div>
+    </div>
+  </section>
+
+  <section data-tab="firmware">
+    <div class="card">
+      <div class="kv" id="info"></div>
+      <div class="row" id="crash" hidden>
+        <span class="hint" id="crash-text"></span>
+        <button id="crash-clear">Clear crash report</button>
+      </div>
+      <p class="hint">Choose <b>build/catwatcher.bin</b> from <code>idf.py build</code>. If the new firmware cannot reach Wi-Fi within 90 s, the rover goes back to this one.</p>
+      <div class="row">
+        <input type="file" id="fw" accept=".bin">
+        <button class="primary" id="upload">Update</button>
+        <button id="reboot">Reboot</button>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PINS = [2, 12, 13, 14, 15, 26, 27];
+const SLOTS = [["front-left", "front-right", "rear-left", "rear-right"], ["front", "left", "right", "back"]];
+const HINTS = [
+  "Forward = the direction that wheel turns when the rover drives straight forward.",
+  "Forward = left and right wheels push the rover forward; front and back wheels push it to the right.",
+];
+let status = null, formLoaded = false, cameraLoaded = false;
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 3000);
+}
+
+async function post(url) {
+  const r = await fetch(url, { method: "POST" });
+  const text = await r.text();
+  if (!r.ok) throw new Error(text || r.statusText);
+  return text;
+}
+
+// ---- tabs ----
+let tab = "drive";
+function showTab(name) {
+  if (!document.querySelector(`section[data-tab="${name}"]`)) name = "drive";
+  if (tab === "drive" && name !== "drive" && holdTimer) release();
+  tab = name;
+  document.querySelectorAll("section[data-tab]").forEach(s => s.classList.toggle("active", s.dataset.tab === name));
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.go === name));
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.go)));
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
+
+// ---- driving: repeat the command while held; the rover stops by itself 600 ms after the last one ----
+let holdTimer = null, holdUrl = null, inflight = false;
+function send(url) {
+  if (inflight) return;
+  inflight = true;
+  fetch(url, { method: "POST" })
+    .then(r => r.ok ? null : r.text().then(toast))
+    .catch(() => toast("no connection to the rover"))
+    .finally(() => inflight = false);
+}
+function hold(url) {
+  release(false);
+  holdUrl = url; send(url);
+  holdTimer = setInterval(() => send(holdUrl), 200);
+}
+function release(sendStop = true) {
+  if (holdTimer) { clearInterval(holdTimer); holdTimer = null; }
+  document.querySelectorAll("button.held").forEach(b => b.classList.remove("held"));
+  if (sendStop) fetch("/api/stop", { method: "POST" }).catch(() => {});
+}
+function bindHold(btn, url) {
+  btn.addEventListener("pointerdown", e => { e.preventDefault(); btn.setPointerCapture(e.pointerId); btn.classList.add("held"); hold(url()); });
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) btn.addEventListener(ev, () => holdTimer && release());
+  btn.addEventListener("contextmenu", e => e.preventDefault());
+}
+const driveUrl = (x, y, r) => `/api/drive?x=${x}&y=${y}&r=${r}`;
+document.querySelectorAll("#pad button[data-x], #pad button[data-y], #pad button[data-r]").forEach(b =>
+  bindHold(b, () => driveUrl(b.dataset.x || 0, b.dataset.y || 0, b.dataset.r || 0)));
+$("stop").addEventListener("pointerdown", e => { e.preventDefault(); release(); });
+window.addEventListener("blur", () => holdTimer && release());
+document.addEventListener("visibilitychange", () => document.hidden && holdTimer && release());
+
+const keys = new Set();
+function keyDrive() {
+  const k = c => keys.has(c) ? 1 : 0;
+  const y = k("w") + k("arrowup") - k("s") - k("arrowdown");
+  const x = k("d") + k("arrowright") - k("a") - k("arrowleft");
+  const r = k("q") - k("e");
+  if (x || y || r) hold(driveUrl(Math.sign(x), Math.sign(y), Math.sign(r))); else if (holdTimer) release();
+}
+const DRIVE_KEYS = ["w", "a", "s", "d", "q", "e", "arrowup", "arrowdown", "arrowleft", "arrowright"];
+window.addEventListener("keydown", e => {
+  if (tab !== "drive" || e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  const c = e.key.toLowerCase();
+  if (c === " ") { e.preventDefault(); keys.clear(); release(); return; }
+  if (c === "l" && !e.repeat) { toggleLight(); return; }
+  if (!DRIVE_KEYS.includes(c) || e.repeat) return;
+  e.preventDefault(); keys.add(c); keyDrive();
+});
+window.addEventListener("keyup", e => { const c = e.key.toLowerCase(); if (keys.delete(c)) keyDrive(); });
+
+// ---- light ----
+let lightLevel = 0;
+function showLight(level) {
+  lightLevel = level;
+  $("light").classList.toggle("on", level > 0);
+  if (level > 0) $("light-level").value = level;
+  $("light-pct").textContent = $("light-level").value + "%";
+}
+async function setLight(level) {
+  try { await post("/api/light?level=" + level); showLight(level); } catch (e) { toast(e.message); }
+}
+function toggleLight() { setLight(lightLevel > 0 ? 0 : +$("light-level").value); }
+$("light").addEventListener("click", toggleLight);
+$("light-level").addEventListener("input", () => {
+  $("light-pct").textContent = $("light-level").value + "%";
+  if (lightLevel > 0) setLight(+$("light-level").value);
+});
+
+// ---- video ----
+let videoStarted = false;
+function startVideo() {
+  if (!status || !status.camera.ok) return;
+  const img = $("video");
+  img.onload = () => $("video-msg").style.display = "none";
+  img.onerror = () => {
+    $("video-msg").textContent = "video lost, reconnecting…"; $("video-msg").style.display = "grid";
+    setTimeout(() => { img.src = ""; img.src = streamUrl(); }, 2000);
+  };
+  img.src = streamUrl();
+  videoStarted = true;
+}
+const streamUrl = () => `${location.protocol}//${location.hostname}:${status.stream_port}/stream?t=${Date.now()}`;
+function showRotation(rotation) {
+  const box = $("video-box");
+  box.classList.toggle("side", rotation === 90 || rotation === 270);
+  box.classList.toggle("r270", rotation === 270);
+}
+
+// ---- video settings ----
+function buildCamera(c) {
+  $("size").innerHTML = c.sizes.map(([id, name]) => `<option value="${id}">${name}</option>`).join("");
+  $("size").value = String(c.size);
+  if (![...$("quality").options].some(o => +o.value === c.quality)) $("quality").add(new Option(`custom (${c.quality})`, c.quality));
+  $("quality").value = String(c.quality);
+  $("mirror").checked = !!c.mirror;
+  markRotation(c.rotation);
+  showRotation(c.rotation);
+  cameraLoaded = true;
+}
+function markRotation(v) { document.querySelectorAll("#rotation button").forEach(b => b.classList.toggle("on", +b.dataset.v === v)); }
+async function saveCamera(change) {
+  const c = status.camera;
+  const next = { size: +$("size").value, quality: +$("quality").value, rotation: c.rotation, mirror: $("mirror").checked ? 1 : 0, ...change };
+  try {
+    await post("/api/camera?" + new URLSearchParams(next));
+    Object.assign(c, next);
+    markRotation(c.rotation);
+    showRotation(c.rotation);
+  } catch (e) { toast(e.message); }
+}
+document.querySelectorAll("#rotation button").forEach(b => b.addEventListener("click", () => saveCamera({ rotation: +b.dataset.v })));
+for (const id of ["mirror", "size", "quality"]) $(id).addEventListener("change", () => saveCamera({}));
+
+// ---- motor settings ----
+function fillSelect(sel, options, value) {
+  sel.innerHTML = options.map(([v, label]) => `<option value="${v}">${label}</option>`).join("");
+  sel.value = String(value);
+}
+function buildForm() {
+  const c = status.rover.cfg;
+  const pinOpts = [[-1, "—"], ...PINS.map(p => [p, "GPIO" + p])];
+  fillSelect($("sda"), pinOpts, c.sda);
+  fillSelect($("scl"), pinOpts, c.scl);
+  fillSelect($("addr"), [[0, "auto"], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [0x20 + i, "0x" + (0x20 + i).toString(16)])], c.addr);
+  $("layout").value = String(c.layout);
+
+  $("motors").innerHTML = [0, 1, 2, 3].map(ch =>
+    `<tr><td>Channel ${ch + 1} <span class="hint">(P0${2 * ch}/P0${2 * ch + 1})</span></td>
+     <td><button data-ch="${ch}" data-dir="1">▲ forward</button></td>
+     <td><button data-ch="${ch}" data-dir="-1">▼ reverse</button></td></tr>`).join("");
+  $("motors").querySelectorAll("button").forEach(b => bindHold(b, () => `/api/motor?ch=${b.dataset.ch}&dir=${b.dataset.dir}`));
+  renderWheels(c);
+  formLoaded = true;
+}
+function renderWheels(c) {
+  const layout = +$("layout").value;
+  $("layout-hint").textContent = HINTS[layout];
+  const old = [0, 1, 2, 3].map(i => ({ p: $("p" + i) ? +$("p" + i).value : c.pair[i], inv: $("i" + i) ? $("i" + i).checked : !!c.invert[i] }));
+  $("wheels").innerHTML = SLOTS[layout].map((name, i) =>
+    `<tr><td>${name}</td>
+     <td><select id="p${i}">${[0, 1, 2, 3].map(ch => `<option value="${ch}">channel ${ch + 1}</option>`).join("")}</select></td>
+     <td><label class="hint"><input type="checkbox" id="i${i}"> turns backwards</label></td></tr>`).join("");
+  old.forEach((o, i) => { $("p" + i).value = String(o.p); $("i" + i).checked = o.inv; });
+}
+$("layout").addEventListener("change", () => renderWheels(status.rover.cfg));
+
+$("scan").addEventListener("click", async () => {
+  $("scan-out").textContent = "scanning… (a few seconds)";
+  try {
+    const hits = await (await fetch("/api/scan")).json();
+    if (!hits.length) { $("scan-out").textContent = "No I2C devices found on the free pins. Check the wiring and power of the PCF8575."; return; }
+    $("scan-out").innerHTML = hits.map(h =>
+      `SDA GPIO${h.sda}, SCL GPIO${h.scl}: ${h.addrs.map(a => "0x" + a.toString(16)).join(", ")}
+       ${h.pcf ? `<button data-sda="${h.sda}" data-scl="${h.scl}">use</button>` : ""}`).join("<br>");
+    $("scan-out").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+      $("sda").value = b.dataset.sda; $("scl").value = b.dataset.scl; toast("pins set, now save the motor settings");
+    }));
+  } catch (e) { $("scan-out").textContent = "scan failed: " + e.message; }
+});
+
+$("save").addEventListener("click", async () => {
+  const q = new URLSearchParams({ sda: $("sda").value, scl: $("scl").value, addr: $("addr").value, layout: $("layout").value });
+  for (let i = 0; i < 4; i++) { q.set("p" + i, $("p" + i).value); q.set("i" + i, $("i" + i).checked ? 1 : 0); }
+  try { toast(await post("/api/config?" + q)); await refresh(); } catch (e) { toast(e.message); }
+});
+
+// ---- firmware ----
+$("upload").addEventListener("click", () => {
+  const file = $("fw").files[0];
+  if (!file) { toast("choose a .bin file first"); return; }
+  const xhr = new XMLHttpRequest();
+  uploading = true;
+  showBusy("Updating firmware…", "Uploading. Keep this page open.", 0);
+  xhr.upload.onprogress = e => { if (e.lengthComputable) showBusy("Updating firmware…", "Uploading. Keep this page open.", e.loaded / e.total); };
+  xhr.onload = () => {
+    uploading = false;
+    if (xhr.status === 200) { restarting = true; showBusy("Restarting…", "Update installed. The page reloads when the rover is back."); }
+    else { hideBusy(); toast(xhr.responseText); }
+  };
+  xhr.onerror = () => { uploading = false; hideBusy(); toast("upload failed"); };
+  xhr.open("POST", "/api/ota");
+  xhr.send(file);
+});
+$("reboot").addEventListener("click", async () => {
+  try { await post("/api/reboot"); restarting = true; showBusy("Restarting…", "The page reloads when the rover is back."); } catch (e) { toast(e.message); }
+});
+
+// ---- update / restart overlay ----
+// While an update is being received, port 80 is busy, so progress comes from the port-81 server.
+// When the rover comes back with a different build, or after a restart, the page reloads itself.
+let uploading = false, restarting = false, lastUptime = null, pageBuilt = null;
+function showBusy(title, text, progress) {
+  $("busy").hidden = false;
+  $("busy-title").textContent = title;
+  $("busy-text").textContent = text || "";
+  $("busy-prog").hidden = progress === undefined;
+  if (progress !== undefined) $("busy-prog").value = progress;
+}
+function hideBusy() { $("busy").hidden = true; }
+async function getJson(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try { return await (await fetch(url, { cache: "no-store", signal: ctl.signal })).json(); }
+  finally { clearTimeout(timer); }
+}
+async function checkUpdate() {
+  if (uploading) return;  // this page is sending the update and shows its own progress
+  let p = null;
+  try { p = await getJson(`${location.protocol}//${location.hostname}:${status ? status.stream_port : 81}/ota`, 2000); } catch { }
+  if (p && p.state === "receiving") {
+    showBusy("Updating firmware…", `Received ${Math.round(p.received / 1024)} of ${Math.round(p.total / 1024)} KB`, p.total ? p.received / p.total : 0);
+  } else if (p && p.state === "verifying") {
+    showBusy("Updating firmware…", "Checking the new firmware…", 1);
+  } else if ((p && p.state === "rebooting") || restarting || !p) {
+    if (p && p.state === "rebooting") restarting = true;
+    if (restarting) showBusy("Restarting…", "The page reloads when the rover is back.");
+  }
+}
+
+// ---- status ----
+function render(s) {
+  $("dot-link").className = "dot ok";
+  $("st-link").textContent = s.rssi ? `Wi-Fi ${s.rssi} dBm` : "online";
+  const r = s.rover;
+  $("dot-pcf").className = "dot" + (r.pcf.ok ? " ok" : "");
+  $("st-pcf").textContent = r.pcf.ok ? `motors (0x${r.pcf.addr.toString(16)})` : "motors: " + r.pcf.error;
+  $("settings-badge").hidden = r.pcf.ok;
+  if (s.light !== undefined && s.light !== lightLevel) showLight(s.light);
+  $("dot-cam").className = "dot" + (s.camera.ok ? " ok" : "");
+  $("st-cam").textContent = s.camera.ok ? (s.camera.viewers ? `camera ${s.camera.fps} fps` : "camera") : "no camera";
+  if (!s.camera.ok) $("video-msg").textContent = "camera did not start";
+  $("info").innerHTML = [
+    ["version", s.version], ["built", s.built], ["running from", s.partition + (s.pending ? " (on trial)" : "")],
+    ["ESP-IDF", s.idf], ["uptime", Math.round(s.uptime / 60) + " min"], ["last restart", s.reset], ["free heap", Math.round(s.heap / 1024) + " KB"],
+    ["PSRAM", s.camera.psram_kb + " KB"],
+  ].map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("");
+  $("crash").hidden = !s.crash;
+  if (s.crash) $("crash-text").textContent = `Last crash: task "${s.crash.task}" at ${s.crash.pc}. Backtrace: ${s.crash.backtrace}`;
+}
+$("crash-clear").addEventListener("click", async () => {
+  try { toast(await post("/api/crash/clear")); refresh(); } catch (e) { toast(e.message); }
+});
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try { await refreshOnce(); } finally { refreshing = false; }
+}
+async function refreshOnce() {
+  let s;
+  try {
+    s = await getJson("/api/status", 2500);
+  } catch {
+    $("dot-link").className = "dot"; $("st-link").textContent = "offline";
+    await checkUpdate();
+    return;
+  }
+  // New firmware, or the rover restarted since this page loaded: start over with a fresh page.
+  if ((pageBuilt && s.sha !== pageBuilt) || (lastUptime !== null && s.uptime < lastUptime)) {
+    showBusy("Rover is back", "Reloading…");
+    location.reload();
+    return;
+  }
+  pageBuilt = pageBuilt || s.sha;
+  lastUptime = s.uptime;
+  try {
+    status = s;
+    render(status);
+    if (!formLoaded) buildForm();
+    if (!cameraLoaded && status.camera.ok && status.camera.sizes) buildCamera(status.camera);
+    if (!videoStarted) startVideo();
+  } catch {
+    $("dot-link").className = "dot"; $("st-link").textContent = "offline";
+  }
+}
+showTab(location.hash.slice(1) || "drive");
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

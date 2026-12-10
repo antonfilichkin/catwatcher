@@ -1,0 +1,29 @@
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# A new OTA image must reach Wi-Fi once, or the bootloader goes back to the previous one.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Camera frame buffers live in PSRAM (the ESP32-CAM has 4 MB); boot anyway if it is missing.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+
+# Keep a crash dump in flash; the panel shows where the last crash happened.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_LWIP_LOCAL_HOSTNAME="catwatcher"
+
+# The esp32-camera driver prints a flash-resident string from its interrupt when its event
+# queue overflows (cam_hal.c CAM_WARN_THROTTLE). If that happens while flash is busy (Wi-Fi
+# saving calibration, NVS, OTA), the chip crashes. That print is compiled in only when the
+# default log level is WARN or higher, so the default is ERROR here and app_main raises the
+# runtime level back to INFO.
+CONFIG_LOG_DEFAULT_LEVEL_ERROR=y
+CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
+
+# Two HTTP servers: port 80 (6 clients) and port 81 (4 clients), each with a listening socket and a
+# control socket: 14. The default of 10 left the stream and new visitors without a socket.
+CONFIG_LWIP_MAX_SOCKETS=16
