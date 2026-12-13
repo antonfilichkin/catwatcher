@@ -50,6 +50,10 @@ static esp_err_t motor_result(httpd_req_t *req, esp_err_t err)
         httpd_resp_set_status(req, "503 Service Unavailable");
         return httpd_resp_sendstr(req, "motor board (PCF8575) not connected");
     }
+    if (err == ESP_ERR_NOT_ALLOWED) {
+        httpd_resp_set_status(req, "409 Conflict");
+        return httpd_resp_sendstr(req, "motors are off");
+    }
     return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, esp_err_to_name(err));
 }
 
@@ -152,6 +156,15 @@ static esp_err_t motor_post(httpd_req_t *req)
     return motor_result(req, rover_motor_test(ch, dir));
 }
 
+static esp_err_t motors_post(httpd_req_t *req)
+{
+    int on;
+    if (!query_int(req, "on", &on) || (on != 0 && on != 1)) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "on must be 0 or 1");
+    }
+    return motor_result(req, rover_set_enabled(on));
+}
+
 static esp_err_t scan_get(httpd_req_t *req)
 {
     char *json = malloc(1024);
@@ -224,7 +237,7 @@ static void reboot_soon(void)
 
 static esp_err_t reboot_post(httpd_req_t *req)
 {
-    rover_stop();
+    rover_set_enabled(false);
     httpd_resp_sendstr(req, "rebooting");
     reboot_soon();
     return ESP_OK;
@@ -296,7 +309,7 @@ static esp_err_t ota_post(httpd_req_t *req)
     ESP_LOGI(TAG, "OTA: receiving %u bytes into %s", (unsigned)req->content_len, part->label);
 
     // Quiet the rover while flash is written: stopped motors, no camera interrupts or frame traffic.
-    rover_stop();
+    rover_set_enabled(false);
     bool had_camera = camera_ok();
     camera_pause();
 
@@ -338,6 +351,7 @@ esp_err_t web_start(void)
         {.uri = "/api/drive", .method = HTTP_POST, .handler = drive_post},
         {.uri = "/api/stop", .method = HTTP_POST, .handler = stop_post},
         {.uri = "/api/motor", .method = HTTP_POST, .handler = motor_post},
+        {.uri = "/api/motors", .method = HTTP_POST, .handler = motors_post},
         {.uri = "/api/scan", .method = HTTP_GET, .handler = scan_get},
         {.uri = "/api/config", .method = HTTP_POST, .handler = config_post},
         {.uri = "/api/camera", .method = HTTP_POST, .handler = camera_post},

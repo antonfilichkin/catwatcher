@@ -35,6 +35,7 @@ static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t pcf;
 static uint8_t pcf_addr;
 static int8_t channel_dir[ROVER_WHEELS];
+static bool motors_on;  // P10 = DRV8833 STBY on both boards; off after boot and after every PCF (re)connect
 static int64_t last_cmd_us;
 static const char *pcf_error = "I2C pins not set";
 
@@ -130,12 +131,12 @@ static void bus_close(void)
     pcf_addr = 0;
 }
 
-// L9110S: IA=H IB=L forward, IA=L IB=H reverse, both high = stop (also the PCF8575 power-on state).
-// Caller holds the lock.
+// DRV8833: IN1=H IN2=L forward, IN1=L IN2=H reverse, both high = brake (also the PCF8575 power-on state).
+// P10 drives STBY: low puts both driver boards to sleep. Caller holds the lock.
 static esp_err_t write_channels(const int8_t dir[ROVER_WHEELS])
 {
     if (!pcf) return ESP_ERR_INVALID_STATE;
-    uint16_t port = 0xFFFF;
+    uint16_t port = motors_on ? 0xFFFF : (uint16_t)~ROVER_ENABLE_BIT;
     for (int ch = 0; ch < ROVER_WHEELS; ch++) {
         if (dir[ch] > 0) port &= ~(1u << (2 * ch + 1));
         else if (dir[ch] < 0) port &= ~(1u << (2 * ch));
@@ -199,6 +200,7 @@ static esp_err_t pcf_connect(void)
     pcf_addr = addr;
     pcf_error = NULL;
     ESP_LOGI(TAG, "PCF8575 at 0x%02x on SDA=%d SCL=%d", addr, cfg.sda, cfg.scl);
+    motors_on = false;
     stop_locked();
     return ESP_OK;
 }
@@ -358,6 +360,10 @@ esp_err_t rover_drive(int x, int y, int rotate)
         w[2] = y - x - r;
         w[3] = y + x + r;
     }
+    if (!motors_on) {
+        xSemaphoreGive(lock);
+        return pcf ? ESP_ERR_NOT_ALLOWED : ESP_ERR_INVALID_STATE;
+    }
     int8_t dir[ROVER_WHEELS] = {0};
     for (int slot = 0; slot < ROVER_WHEELS; slot++) {
         int d = sign(w[slot]);
@@ -374,7 +380,7 @@ esp_err_t rover_motor_test(int channel, int dir)
     int8_t d[ROVER_WHEELS] = {0};
     d[channel] = sign(dir);
     xSemaphoreTake(lock, portMAX_DELAY);
-    esp_err_t err = write_channels(d);
+    esp_err_t err = !pcf ? ESP_ERR_INVALID_STATE : motors_on ? write_channels(d) : ESP_ERR_NOT_ALLOWED;
     xSemaphoreGive(lock);
     return err;
 }
@@ -384,6 +390,30 @@ void rover_stop(void)
     xSemaphoreTake(lock, portMAX_DELAY);
     stop_locked();
     xSemaphoreGive(lock);
+}
+
+esp_err_t rover_set_enabled(bool on)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (pcf) {
+        bool was = motors_on;
+        motors_on = on;
+        static const int8_t zero[ROVER_WHEELS] = {0};
+        err = write_channels(zero);  // wheels stop and P10 changes in one write
+        if (err != ESP_OK) motors_on = was && on;
+        else if (was != on) ESP_LOGI(TAG, "motors %s", on ? "on" : "off");
+    }
+    xSemaphoreGive(lock);
+    return err;
+}
+
+bool rover_enabled(void)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool on = motors_on;
+    xSemaphoreGive(lock);
+    return on;
 }
 
 void rover_scan_json(char *out, size_t len)
@@ -410,10 +440,10 @@ void rover_status_json(char *out, size_t len)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
     snprintf(out, len,
-             "{\"pcf\":{\"ok\":%s,\"addr\":%d,\"error\":\"%s\"},"
+             "{\"enabled\":%s,\"pcf\":{\"ok\":%s,\"addr\":%d,\"error\":\"%s\"},"
              "\"cfg\":{\"sda\":%d,\"scl\":%d,\"addr\":%d,\"layout\":%d,\"pair\":[%d,%d,%d,%d],\"invert\":[%d,%d,%d,%d]},"
              "\"motors\":[%d,%d,%d,%d]}",
-             pcf ? "true" : "false", pcf_addr, pcf_error ? pcf_error : "", cfg.sda, cfg.scl, cfg.addr, cfg.layout,
+             motors_on ? "true" : "false", pcf ? "true" : "false", pcf_addr, pcf_error ? pcf_error : "", cfg.sda, cfg.scl, cfg.addr, cfg.layout,
              cfg.pair[0], cfg.pair[1], cfg.pair[2], cfg.pair[3], cfg.invert[0], cfg.invert[1], cfg.invert[2],
              cfg.invert[3], channel_dir[0], channel_dir[1], channel_dir[2], channel_dir[3]);
     xSemaphoreGive(lock);
