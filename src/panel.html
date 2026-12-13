@@ -17,6 +17,9 @@
   .status { color:var(--dim); font-size:13px; display:flex; gap:12px; flex-wrap:wrap; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--bad); margin-right:4px; }
   .dot.ok { background:var(--ok); }
+  .motors-btn { padding:1px 10px; font-size:13px; border-radius:8px; }
+  .motors-btn.on { background:var(--ok); color:#111; border-color:var(--ok); font-weight:600; }
+  .off-look { opacity:.4; }
 
   .video { position:relative; background:#000; border-radius:10px; overflow:hidden; aspect-ratio:4/3; }
   .video img { position:absolute; left:50%; top:50%; width:100%; height:100%; object-fit:contain; transform:translate(-50%,-50%); }
@@ -82,6 +85,7 @@
     <div class="status">
       <span><i class="dot" id="dot-link"></i><span id="st-link">connecting…</span></span>
       <span><i class="dot" id="dot-pcf"></i><span id="st-pcf">motors</span></span>
+      <button id="motors-on" class="motors-btn" title="switch the motor drivers on or off (M)" hidden>Motors: OFF</button>
       <span><i class="dot" id="dot-cam"></i><span id="st-cam">camera</span></span>
     </div>
   </header>
@@ -121,7 +125,7 @@
       <button data-x="1" data-y="-1">↘</button>
       <span></span>
     </div>
-    <div class="keys">Hold a button to drive. Keyboard: W A S D to move, Q E to turn, Space to stop, L for flash.</div>
+    <div class="keys">Hold a button to drive. Switch Motors ON at the top first. Keyboard: W A S D to move, Q E to turn, Space to stop, M for motors on/off, L for flash.</div>
   </section>
 
   <section data-tab="settings">
@@ -160,7 +164,7 @@
       <div id="scan-out" class="hint"></div>
 
       <h3>2. Find each motor</h3>
-      <p class="hint">Lift the rover so the wheels are off the ground. Hold a button and watch which wheel turns and which way.</p>
+      <p class="hint">Lift the rover so the wheels are off the ground, and switch Motors ON at the top. Hold a button and watch which wheel turns and which way.</p>
       <table id="motors"></table>
 
       <h3>3. Assign wheels</h3>
@@ -238,7 +242,11 @@ function send(url) {
   if (inflight) return;
   inflight = true;
   fetch(url, { method: "POST" })
-    .then(r => r.ok ? null : r.text().then(toast))
+    .then(r => {
+      if (r.ok) return;
+      if (r.status === 409) release(false);  // motors are off: stop repeating, one message
+      return r.text().then(toast);
+    })
     .catch(() => toast("no connection to the rover"))
     .finally(() => inflight = false);
 }
@@ -278,6 +286,7 @@ window.addEventListener("keydown", e => {
   const c = e.key.toLowerCase();
   if (c === " ") { e.preventDefault(); keys.clear(); release(); return; }
   if (c === "l" && !e.repeat) { toggleLight(); return; }
+  if (c === "m" && !e.repeat) { toggleMotors(); return; }
   if (!DRIVE_KEYS.includes(c) || e.repeat) return;
   e.preventDefault(); keys.add(c); keyDrive();
 });
@@ -345,6 +354,19 @@ async function saveCamera(change) {
 }
 document.querySelectorAll("#rotation button").forEach(b => b.addEventListener("click", () => saveCamera({ rotation: +b.dataset.v })));
 for (const id of ["mirror", "size", "quality"]) $(id).addEventListener("change", () => saveCamera({}));
+
+// ---- motors on/off (DRV8833 STBY) ----
+async function toggleMotors() {
+  if (!status || !status.rover.pcf.ok) return;
+  const on = !status.rover.enabled;
+  try {
+    await post(`/api/motors?on=${on ? 1 : 0}`);
+    status.rover.enabled = on;
+    render(status);
+    toast(on ? "motors on" : "motors off");
+  } catch (e) { toast(e.message); }
+}
+$("motors-on").addEventListener("click", toggleMotors);
 
 // ---- motor settings ----
 function fillSelect(sel, options, value) {
@@ -460,6 +482,11 @@ function render(s) {
   $("dot-pcf").className = "dot" + (r.pcf.ok ? " ok" : "");
   $("st-pcf").textContent = r.pcf.ok ? `motors (0x${r.pcf.addr.toString(16)})` : "motors: " + r.pcf.error;
   $("settings-badge").hidden = r.pcf.ok;
+  const mb = $("motors-on");
+  mb.hidden = !r.pcf.ok;
+  mb.textContent = r.enabled ? "Motors: ON" : "Motors: OFF";
+  mb.classList.toggle("on", !!r.enabled);
+  for (const id of ["pad", "motors"]) $(id).classList.toggle("off-look", !r.enabled);
   if (s.light !== undefined && s.light !== lightLevel) showLight(s.light);
   $("dot-cam").className = "dot" + (s.camera.ok ? " ok" : "");
   $("st-cam").textContent = s.camera.ok ? (s.camera.viewers ? `camera ${s.camera.fps} fps` : "camera") : "no camera";
